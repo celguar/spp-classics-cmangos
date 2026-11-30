@@ -25,7 +25,7 @@ if not exist "%mainfolder%/Server/Versions" (
   del "%%f">nul
  )
 )
-set repack_version=2.4.0
+set repack_version=2.4.1
 set "maps_date=06.06.2021"
 set "maps_date2=06/06/2021" 
 set /a website_version=15
@@ -826,13 +826,13 @@ set worldserver=mangosd.exe
 
 set spp_update=vanilla_base
 set /a maps_version=2
-set /a world_version=29
-set /a chars_version=14
+set /a world_version=31
+set /a chars_version=15
 set /a realm_version=4
 set /a logs_version=1
-set /a bots_version=27
+set /a bots_version=28
 set /a website_db_version=7
-set /a core_version=49
+set /a core_version=51
 
 goto settings
 
@@ -853,13 +853,13 @@ set worldserver=mangosd.exe
 
 set spp_update=tbc_base
 set /a maps_version=2
-set /a world_version=22
-set /a chars_version=14
+set /a world_version=23
+set /a chars_version=15
 set /a realm_version=4
 set /a logs_version=1
-set /a bots_version=26
+set /a bots_version=27
 set /a website_db_version=5
-set /a core_version=43
+set /a core_version=44
 
 goto settings
 
@@ -880,13 +880,13 @@ set worldserver=mangosd.exe
 
 set spp_update=wotlk_base
 set /a maps_version=2
-set /a world_version=18
-set /a chars_version=7
+set /a world_version=19
+set /a chars_version=8
 set /a realm_version=4
 set /a logs_version=1
-set /a bots_version=17
+set /a bots_version=18
 set /a website_db_version=6
-set /a core_version=25
+set /a core_version=26
 
 goto settings
 

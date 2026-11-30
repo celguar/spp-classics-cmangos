@@ -1,0 +1,7 @@
+
+                      Update 30.11.2026
+
+ - [Launcher] Add alternative to bat launcher - Web Launcher by Lihvar
+ - [Core]     Update all 3 cores to latest cmangos
+ - [Bots]     Update bots to latest version
+ - Other fixes
