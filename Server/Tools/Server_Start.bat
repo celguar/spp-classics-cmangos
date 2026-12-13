@@ -125,9 +125,59 @@ Goto :__Color
 :Colorend
 
 if NOT exist "%mainfolder%\SPP_Server\launcher.bat" goto not_installed
+
 :start_server
+rem Choose which launcher to start: the web based one (browser admin panel)
+rem or the classic .bat console launcher. The choice is remembered in
+rem Server\Versions\launcher_choice.spp ("web" or "bat"), delete that file
+rem to be asked again.
+set "choice_file=%mainfolder%\SPP_Server\Server\Versions\launcher_choice.spp"
+set "launcher_choice="
+if exist "%choice_file%" set /p launcher_choice=<"%choice_file%"
+if /I "%launcher_choice%"=="web" if exist "%mainfolder%\SPP_Server\Launcher-Web.bat" goto web_launcher
+if /I "%launcher_choice%"=="bat" goto bat_launcher
+goto choose_launcher
+
+:choose_launcher
+cls
+echo.
+echo.
+call :Color 0B "   Choose launcher:"
+echo.
+call :Color 0E "   1 - Web launcher" \n
+call :Color 07 "       Web based, more user friendly: buttons, settings" \n
+call :Color 07 "       editor, logs viewer. Hides running server processes" \n
+call :Color 07 "       from the taskbar." \n
+echo.
+call :Color 0E "   2 - .bat launcher" \n
+call :Color 07 "       Old school, doesn't need a browser (saves RAM)." \n
+echo.
+echo.
+set "choose_launcher="
+set /P "choose_launcher=   Enter your choice: "
+if "%choose_launcher%"=="1" set "launcher_choice=web"
+if "%choose_launcher%"=="2" set "launcher_choice=bat"
+if defined launcher_choice goto save_choice
+if not defined choose_launcher exit
+echo.
+call :Color 0C "   Invalid choice"
+ping -n 2 127.0.0.1>nul
+goto choose_launcher
+
+:save_choice
+if not exist "%mainfolder%\SPP_Server\Server\Versions" mkdir "%mainfolder%\SPP_Server\Server\Versions"
+>"%choice_file%" echo %launcher_choice%
+if /I "%launcher_choice%"=="web" goto web_launcher
+
+:bat_launcher
 cd "%mainfolder%\SPP_Server"
 Launcher.bat
+exit
+
+:web_launcher
+rem Launcher-Web.bat starts the web launcher in this window and downloads a
+rem portable Node.js on first use. It returns when the web launcher exits.
+call "%mainfolder%\SPP_Server\Launcher-Web.bat"
 exit
 
 :not_installed

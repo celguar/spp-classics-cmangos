@@ -170,6 +170,7 @@ goto start_server
 
 :start_server
 cls
-cd "%mainfolder%\SPP_Server"
-Launcher.bat
+cd "%mainfolder%"
+rem Server_Start.bat asks which launcher to start (web or .bat)
+Server_Start.bat
 exit
