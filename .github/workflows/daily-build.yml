@@ -1,0 +1,211 @@
+name: Daily Build
+
+# Checks whether the core repos (ike3-bots) or cmangos/playerbots received new
+# commits during the last 24 hours and rebuilds only the affected expansions.
+# Archives go to the same v2.0 release as the manual release workflows.
+
+on:
+  schedule:
+    # every day; the 24h lookbehind window makes sure no commit is missed between runs
+    - cron: '30 5 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild all expansions regardless of new commits"
+        type: boolean
+        default: false
+
+env:
+  CORE_TYPE: "cmangos"
+  CORE_BRANCH: "ike3-bots"
+  BOTS_REPO: "cmangos/playerbots"
+  BOTS_BRANCH: "master"
+  BUILD_TYPE: RelWithDebInfo
+  BOOST_TOOLSET: "msvc"
+  BOOST_VERSION: "1.86.0"
+  BOOST_PLATFORM_VERSION: "2022"
+  # same options as the corresponding manual release workflows
+  BUILD_OPTIONS_CLASSIC: "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=TRUE -DBUILD_EXTRACTORS=ON -DBUILD_PLAYERBOTS=ON -DBUILD_AHBOT=ON -DBUILD_GIT_ID=ON -DBUILD_MODULES=ON -DBUILD_MODULE_ACHIEVEMENTS=ON -DBUILD_MODULE_DUALSPEC=ON -DBUILD_MODULE_HARDCORE=ON -DBUILD_MODULE_IMMERSIVE=ON -DBUILD_MODULE_TRANSMOG=ON -DBUILD_MODULE_BOOST=ON -DBUILD_MODULE_BARBER=ON -DBUILD_MODULE_TRAININGDUMMIES=ON -DBUILD_MODULE_BALANCING=ON"
+  BUILD_OPTIONS_TBC: "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=TRUE -DBUILD_EXTRACTORS=ON -DBUILD_PLAYERBOTS=ON -DBUILD_AHBOT=ON -DBUILD_GIT_ID=ON -DBUILD_MODULES=ON -DBUILD_MODULE_ACHIEVEMENTS=ON -DBUILD_MODULE_DUALSPEC=ON -DBUILD_MODULE_HARDCORE=ON -DBUILD_MODULE_IMMERSIVE=ON -DBUILD_MODULE_TRANSMOG=ON -DBUILD_MODULE_BOOST=ON -DBUILD_MODULE_BARBER=ON -DBUILD_MODULE_TRAININGDUMMIES=ON"
+  BUILD_OPTIONS_WOTLK: "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=TRUE -DBUILD_EXTRACTORS=ON -DBUILD_PLAYERBOTS=ON -DBUILD_AHBOT=ON -DBUILD_GIT_ID=ON -DBUILD_MODULES=ON -DBUILD_MODULE_HARDCORE=ON -DBUILD_MODULE_IMMERSIVE=ON -DBUILD_MODULE_TRANSMOG=ON"
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      built: ${{ steps.select.outputs.built }}
+    steps:
+      - name: Select expansions with new commits
+        id: select
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          build=()
+          if [ "$FORCE" = "true" ]; then
+            build=(classic tbc wotlk)
+            echo "forced rebuild"
+          else
+            # lookbehind window of 24h: with daily runs no commit can be missed
+            since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+            # playerbots is fetched by every core repo, so it affects all expansions
+            bots_commits=$(gh api "repos/$BOTS_REPO/commits?sha=$BOTS_BRANCH&since=$since&per_page=1" --jq 'length')
+            for exp in classic tbc wotlk; do
+              core_commits=$(gh api "repos/${{ github.repository_owner }}/mangos-$exp/commits?sha=$CORE_BRANCH&since=$since&per_page=1" --jq 'length')
+              if [ "$core_commits" -gt 0 ] || [ "$bots_commits" -gt 0 ]; then
+                build+=("$exp")
+              fi
+              echo "$exp: core=$core_commits bots=$bots_commits new commit(s) since $since"
+            done
+          fi
+
+          json="["
+          first=1
+          for exp in "${build[@]}"; do
+            case "$exp" in
+              classic) opts="$BUILD_OPTIONS_CLASSIC" ;;
+              tbc) opts="$BUILD_OPTIONS_TBC" ;;
+              wotlk) opts="$BUILD_OPTIONS_WOTLK" ;;
+            esac
+            if [ $first -eq 1 ]; then first=0; else json="$json,"; fi
+            json="$json{\"exp\":\"$exp\",\"options\":\"$opts\"}"
+          done
+          json="$json]"
+          echo "matrix=$json" >> "$GITHUB_OUTPUT"
+          echo "built=${build[*]:-none}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        exp: ${{ fromJSON(needs.check.outputs.matrix) }}
+    name: build (${{ matrix.exp }})
+    steps:
+      - name: Checkout CMaNGOS ${{ matrix.exp }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CORE_BRANCH }}
+          repository: ${{ github.repository_owner }}/mangos-${{ matrix.exp }}
+
+      - name: Create Build Environment
+        run: cmake -E make_directory ${{ github.workspace }}/bin/builddir
+
+      - name: Install Boost
+        uses: MarkusJx/install-boost@v2.5.1
+        id: install-boost
+        with:
+          boost_version: ${{ env.BOOST_VERSION }}
+          platform_version: ${{ env.BOOST_PLATFORM_VERSION }}
+          toolset: ${{ env.BOOST_TOOLSET }}
+
+      - name: Configure
+        env:
+          BOOST_ROOT: ${{ steps.install-boost.outputs.BOOST_ROOT }}
+        run: cmake ${{ matrix.options }} -B ${{ github.workspace }}/bin/builddir -S ${{ github.workspace }}
+
+      - name: Build
+        env:
+          MAKEFLAGS: "-j8"
+        run: cmake --build ${{ github.workspace }}/bin/builddir --config ${{ env.BUILD_TYPE }}
+
+      - name: Archive files
+        run: |
+          cd ${{ github.workspace }}/bin/builddir/bin
+          7z a -tzip cmangos-${{ matrix.exp }}.zip "x64_${{ env.BUILD_TYPE }}\*"
+
+      - name: Archive this artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-${{ matrix.exp }}
+          path: "${{ github.workspace }}/bin/builddir/bin/cmangos-${{ matrix.exp }}.zip"
+
+  upload:
+    needs: [check, build]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write  # upload-release-action needs write access to update the release
+    strategy:
+      fail-fast: false
+      matrix:
+        exp: ${{ fromJSON(needs.check.outputs.matrix) }}
+    name: upload (${{ matrix.exp }})
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: snapshot-${{ matrix.exp }}
+          path: all_snapshots
+
+      - name: Upload binaries to release
+        uses: svenstaro/upload-release-action@v2
+        with:
+          release_name: "SPP Classics (CMaNGOS edition)"
+          tag: "v2.0"
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: all_snapshots/cmangos-${{ matrix.exp }}.zip
+          overwrite: true
+          make_latest: false
+
+  notify-success:
+    name: Discord build success notification
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: none
+    needs:
+      - check
+      - upload
+
+    steps:
+      - name: Get current date
+        id: date
+        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+
+      - name: Notify
+        uses: rjstone/discord-webhook-notify@v1.0.4
+        with:
+          severity: info
+          username: ${{ env.CORE_TYPE }}-daily
+          description: |
+            **Daily build updated (${{ steps.date.outputs.date }})!**
+          details: |
+            Built: ${{ needs.check.outputs.built }}
+            [**Release**](${{ github.server_url }}/${{ github.repository }}/releases/tag/v2.0) - [**Build Log**](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          footer: Build success
+          webhookUrl: ${{ secrets.DISCORD_WEBHOOK_BUILD }}
+          avatarUrl: https://github.githubassets.com/favicons/favicon-success.png
+
+  notify:
+    name: Discord Notification
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: none
+    needs: # make sure the notification is sent AFTER the jobs you want included have completed
+      - check
+      - build
+      - upload
+    if: failure()
+
+    steps:
+      - name: Get current date
+        id: date
+        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+
+      - name: Notify
+        uses: rjstone/discord-webhook-notify@v1.0.4
+        with:
+          severity: error
+          username: ${{ env.CORE_TYPE }}-daily
+          description: |
+            **Daily build failed (${{ steps.date.outputs.date }})!**
+          details: |
+            [**Build Log**](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          footer: Build fail
+          webhookUrl: ${{ secrets.DISCORD_WEBHOOK_BUILD }}
+          avatarUrl: https://github.githubassets.com/favicons/favicon-failure.png
